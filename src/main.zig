@@ -46,6 +46,7 @@ pub fn main(init: std.process.Init) !void {
 }
 
 pub fn fetch_addr(cpu: *cpu6502, mem: *mem6502, mode: mode6502) u16 {
+    // could make mode a union inline
     switch (mode) {
         .ZERO => {
             return @as(u16, fetch_value(cpu, mem));
@@ -129,9 +130,151 @@ pub fn get_flags(cpu: *cpu6502) u8 {
     return byte;
 }
 
+pub fn branch(cpu: *cpu6502, mem: *mem6502, condition: bool) void {
+    const offset: i8 = @bitCast(fetch_value(cpu, mem));
+
+    if (condition) {
+        const pc: i32 = cpu.pc;
+        const new_pc = pc + offset;
+        cpu.pc = @intCast(new_pc & 0xFFFF);
+    }
+}
+
 pub const mode6502 = enum { ZERO, ZEROX, ZEROY, ABS, ABSX, ABSY, INDX, INDY };
 
 pub const inst6502 = enum(u8) {
+    // ADC - Add With Carry
+    ADC_IMMEDIATE = 0x69,
+    ADC_ZERO = 0x65,
+    ADC_ZEROX = 0x75,
+    ADC_ABS = 0x6D,
+    ADC_ABSX = 0x7D,
+    ADC_ABSY = 0x79,
+    ADC_INDX = 0x61,
+    ADC_INDY = 0x71,
+
+    // AND
+    AND_IMMEDIATE = 0x29,
+    AND_ZERO = 0x25,
+    AND_ZEROX = 0x35,
+    AND_ABS = 0x2D,
+    AND_ABSX = 0x3D,
+    AND_ABSY = 0x39,
+    AND_INDX = 0x21,
+    AND_INDY = 0x31,
+
+    // ASL - Arithmic Shift Left
+    ASL_A = 0x0A,
+    ASL_ZERO = 0x06,
+    ASL_ZEROX = 0x16,
+    ASL_ABS = 0x0E,
+    ASL_ABSX = 0x1E,
+
+    // BCC - Branch if carry clear
+    BCC = 0x90,
+
+    // BCS - Branch if carry set
+    BCS = 0xB0,
+
+    // BEQ - Branch if 0 flag is set
+    BEQ = 0xF0,
+
+    // BEN - Bracnh if 0 is not set
+    BNE = 0xD0,
+
+    // BIT - Bit Test
+    BIT_ZERO = 0x24,
+    BIT_ABS = 0x2C,
+
+    // BMI - Branch if negative flag is set
+    BMI = 0x30,
+
+    //BPL - Branch if positive (negative flag not set)
+    BPL = 0x10,
+
+    //BRK - Force Interrupt
+    BRK = 0x00,
+
+    // BVC - Branch if Overflow clear
+    BVC = 0x50,
+
+    // BVS - Branch if Overflow set
+    BVS = 0x70,
+
+    // CLC - Clear carry flag
+    CLC = 0x18,
+
+    // CLD - Clear Decimal flag
+    CLD = 0xD8,
+
+    // CLI - Clear Interrupt disable
+    CLI = 0x58,
+
+    // CLV - Clear overflow flag
+    CLV = 0xB8,
+
+    // CMP - Compare Accumulator
+    CMP_IMMEDIATE = 0xC9,
+    CMP_ZERO = 0xC5,
+    CMP_ZEROX = 0xD5,
+    CMP_ABS = 0xCD,
+    CMP_ABSX = 0xDD,
+    CMP_ABSY = 0xD9,
+    CMP_INDX = 0xC1,
+    CMP_INDY = 0xD1,
+
+    // CPX - Compair X Register
+    CPX_IMMEDIATE = 0xE0,
+    CPX_ZERO = 0xE4,
+    CPX_ABS = 0xEC,
+
+    //CPY - Compair Y Register
+    CPY_IMMEDIATE = 0xC0,
+    CPY_ZERO = 0xC4,
+    CPY_ABS = 0xCC,
+
+    //DEC - Decrement Memory
+    DEC_ZERO = 0xC6,
+    DEC_ZEROX = 0xD6,
+    DEC_ABS = 0xCE,
+    DEC_ABSX = 0xDE,
+
+    // DEX - Decrement X Register
+    DEX = 0xCA,
+
+    // DEY - Decrement Y Register
+    DEY = 0x88,
+
+    // EOR - Exclusive OR
+    EOR_IMMEDIATE = 0x49,
+    EOR_ZERO = 0x45,
+    EOR_ZEROX = 0x55,
+    EOR_ABS = 0x4D,
+    EOR_ABSX = 0x5D,
+    EOR_ABSY = 0x59,
+    EOR_INDX = 0x41,
+    EOR_INDY = 0x51,
+
+    // INC - Increment Memory
+    INC_ZERO = 0xE6,
+    INC_ZEROX = 0xF6,
+    INC_ABS = 0xEE,
+    INC_ABSX = 0xFE,
+
+    // INX - Increment X
+    INX = 0xE8,
+
+    // INY - Increment Y
+    INY = 0xC8,
+
+    // JMP - Jump
+    JMP_ABS = 0x4C,
+    JMP_IND = 0x6C,
+
+    // JSR - Jump To Subroutine
+    JSR_ABS = 0x20,
+    // TODO - JMP, JSR
+
     // LDA - Load Accumulator
     LDA_IMMEDIATE = 0xA9,
     LDA_ZERO = 0xA5,
@@ -233,7 +376,7 @@ pub const inst6502 = enum(u8) {
     //STX - Store Index X register
     STX_ZERO = 0x86,
     STX_ZEROY = 0x96,
-    STX_ABS = 0x86,
+    STX_ABS = 0x8E,
 
     //STY - Store Index Y register
     STY_ZERO = 0x84,
@@ -263,7 +406,506 @@ pub fn exec(cpu: *cpu6502, mem: *mem6502) void {
     const instruction = fetch_value(cpu, mem);
 
     switch (instruction) {
+        // ADC
+        @intFromEnum(inst6502.ADC_IMMEDIATE) => {
+            const value = @as(u16, fetch_value(cpu, mem));
+            const carry: u16 = @as(u16, @intFromBool(cpu.carry_flag));
+
+            const sum: u16 = @as(u16, cpu.accumulator) + value + carry;
+
+            const res: u8 = @truncate(sum);
+
+            cpu.carry_flag = sum > 0xFF;
+            cpu.overflow_flag = ((~(cpu.accumulator ^ value) & (cpu.accumulator ^ res)) & 0x80) != 0;
+            cpu.accumulator = res;
+            updateZN(cpu, res);
+        },
+        @intFromEnum(inst6502.ADC_ZERO) => {
+            const address = fetch_addr(cpu, mem, .ZERO);
+            const value = @as(u16, mem.memory[address]);
+            const carry: u16 = @as(u16, @intFromBool(cpu.carry_flag));
+
+            const sum: u16 = @as(u16, cpu.accumulator) + value + carry;
+
+            const res: u8 = @truncate(sum);
+
+            cpu.carry_flag = sum > 0xFF;
+            cpu.overflow_flag = ((~(cpu.accumulator ^ value) & (cpu.accumulator ^ res)) & 0x80) != 0;
+            cpu.accumulator = res;
+            updateZN(cpu, res);
+        },
+        @intFromEnum(inst6502.ADC_ZEROX) => {
+            const address = fetch_addr(cpu, mem, .ZEROX);
+            const value = @as(u16, mem.memory[address]);
+            const carry: u16 = @as(u16, @intFromBool(cpu.carry_flag));
+
+            const sum: u16 = @as(u16, cpu.accumulator) + value + carry;
+
+            const res: u8 = @truncate(sum);
+
+            cpu.carry_flag = sum > 0xFF;
+            cpu.overflow_flag = ((~(cpu.accumulator ^ value) & (cpu.accumulator ^ res)) & 0x80) != 0;
+            cpu.accumulator = res;
+            updateZN(cpu, res);
+        },
+        @intFromEnum(inst6502.ADC_ABS) => {
+            const address = fetch_addr(cpu, mem, .ABS);
+            const value = @as(u16, mem.memory[address]);
+            const carry: u16 = @as(u16, @intFromBool(cpu.carry_flag));
+
+            const sum: u16 = @as(u16, cpu.accumulator) + value + carry;
+
+            const res: u8 = @truncate(sum);
+
+            cpu.carry_flag = sum > 0xFF;
+            cpu.overflow_flag = ((~(cpu.accumulator ^ value) & (cpu.accumulator ^ res)) & 0x80) != 0;
+            cpu.accumulator = res;
+            updateZN(cpu, res);
+        },
+        @intFromEnum(inst6502.ADC_ABSX) => {
+            const address = fetch_addr(cpu, mem, .ABSX);
+            const value = @as(u16, mem.memory[address]);
+            const carry: u16 = @as(u16, @intFromBool(cpu.carry_flag));
+
+            const sum: u16 = @as(u16, cpu.accumulator) + value + carry;
+
+            const res: u8 = @truncate(sum);
+
+            cpu.carry_flag = sum > 0xFF;
+            cpu.overflow_flag = ((~(cpu.accumulator ^ value) & (cpu.accumulator ^ res)) & 0x80) != 0;
+            cpu.accumulator = res;
+            updateZN(cpu, res);
+        },
+        @intFromEnum(inst6502.ADC_ABSY) => {
+            const address = fetch_addr(cpu, mem, .ABSY);
+            const value = @as(u16, mem.memory[address]);
+            const carry: u16 = @as(u16, @intFromBool(cpu.carry_flag));
+
+            const sum: u16 = @as(u16, cpu.accumulator) + value + carry;
+
+            const res: u8 = @truncate(sum);
+
+            cpu.carry_flag = sum > 0xFF;
+            cpu.overflow_flag = ((~(cpu.accumulator ^ value) & (cpu.accumulator ^ res)) & 0x80) != 0;
+            cpu.accumulator = res;
+            updateZN(cpu, res);
+        },
+        @intFromEnum(inst6502.ADC_INDX) => {
+            const address = fetch_addr(cpu, mem, .INDX);
+            const value = @as(u16, mem.memory[address]);
+            const carry: u16 = @as(u16, @intFromBool(cpu.carry_flag));
+
+            const sum: u16 = @as(u16, cpu.accumulator) + value + carry;
+
+            const res: u8 = @truncate(sum);
+
+            cpu.carry_flag = sum > 0xFF;
+            cpu.overflow_flag = ((~(cpu.accumulator ^ value) & (cpu.accumulator ^ res)) & 0x80) != 0;
+            cpu.accumulator = res;
+            updateZN(cpu, res);
+        },
+        @intFromEnum(inst6502.ADC_INDY) => {
+            const address = fetch_addr(cpu, mem, .INDY);
+            const value = @as(u16, mem.memory[address]);
+            const carry: u16 = @as(u16, @intFromBool(cpu.carry_flag));
+
+            const sum: u16 = @as(u16, cpu.accumulator) + value + carry;
+
+            const res: u8 = @truncate(sum);
+
+            cpu.carry_flag = sum > 0xFF;
+            cpu.overflow_flag = ((~(cpu.accumulator ^ value) & (cpu.accumulator ^ res)) & 0x80) != 0;
+            cpu.accumulator = res;
+            updateZN(cpu, res);
+        },
+        @intFromEnum(inst6502.AND_IMMEDIATE) => {
+            const value = fetch_value(cpu, mem);
+            cpu.accumulator &= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.AND_ZERO) => {
+            const address = fetch_addr(cpu, mem, .ZERO);
+            const value = mem.memory[address];
+
+            cpu.accumulator &= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.AND_ZEROX) => {
+            const address = fetch_addr(cpu, mem, .ZEROX);
+            const value = mem.memory[address];
+
+            cpu.accumulator &= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.AND_ABS) => {
+            const address = fetch_addr(cpu, mem, .ABS);
+            const value = mem.memory[address];
+
+            cpu.accumulator &= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.AND_ABSX) => {
+            const address = fetch_addr(cpu, mem, .ABSX);
+            const value = mem.memory[address];
+
+            cpu.accumulator &= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.AND_ABSY) => {
+            const address = fetch_addr(cpu, mem, .ABSY);
+            const value = mem.memory[address];
+
+            cpu.accumulator &= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.AND_INDX) => {
+            const address = fetch_addr(cpu, mem, .INDX);
+            const value = mem.memory[address];
+
+            cpu.accumulator &= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.AND_INDY) => {
+            const address = fetch_addr(cpu, mem, .INDY);
+            const value = mem.memory[address];
+
+            cpu.accumulator &= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+
+        // ASL
+
+        @intFromEnum(inst6502.ASL_A) => {
+            cpu.carry_flag = ((cpu.accumulator >> 7) & 1) == 1;
+            cpu.accumulator <<= 1;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.ASL_ZERO) => {
+            const address = fetch_addr(cpu, mem, .ZERO);
+            var value = mem.memory[address];
+
+            cpu.carry_flag = ((value >> 7) & 1) == 1;
+            value <<= 1;
+            mem.memory[address] = value;
+            updateZN(cpu, value);
+        },
+        @intFromEnum(inst6502.ASL_ZEROX) => {
+            const address = fetch_addr(cpu, mem, .ZEROX);
+            var value = mem.memory[address];
+
+            cpu.carry_flag = ((value >> 7) & 1) == 1;
+            value <<= 1;
+            mem.memory[address] = value;
+            updateZN(cpu, value);
+        },
+
+        @intFromEnum(inst6502.ASL_ABS) => {
+            const address = fetch_addr(cpu, mem, .ABS);
+            var value = mem.memory[address];
+
+            cpu.carry_flag = ((value >> 7) & 1) == 1;
+            value <<= 1;
+            mem.memory[address] = value;
+            updateZN(cpu, value);
+        },
+        @intFromEnum(inst6502.ASL_ABSX) => {
+            const address = fetch_addr(cpu, mem, .ABSX);
+            var value = mem.memory[address];
+
+            cpu.carry_flag = ((value >> 7) & 1) == 1;
+            value <<= 1;
+            mem.memory[address] = value;
+            updateZN(cpu, value);
+        },
+        // BCC
+        @intFromEnum(inst6502.BCC) => {
+            branch(cpu, mem, !cpu.carry_flag);
+        },
+        // BCS
+        @intFromEnum(inst6502.BCS) => {
+            branch(cpu, mem, cpu.carry_flag);
+        },
+        //BEQ
+        @intFromEnum(inst6502.BEQ) => {
+            branch(cpu, mem, cpu.zero_flag);
+        },
+        //BNE
+        @intFromEnum(inst6502.BNE) => {
+            branch(cpu, mem, !cpu.zero_flag);
+        },
+        // BIT
+        @intFromEnum(inst6502.BIT_ZERO) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ZERO)];
+            const res = cpu.accumulator & value;
+            cpu.zero_flag = res == 0;
+
+            cpu.negative_flag = ((value >> 7) & 1) == 1;
+            cpu.overflow_flag = ((value >> 6) & 1) == 1;
+        },
+        @intFromEnum(inst6502.BIT_ABS) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ABS)];
+            const res = cpu.accumulator & value;
+            cpu.zero_flag = res == 0;
+
+            cpu.negative_flag = ((value >> 7) & 1) == 1;
+            cpu.overflow_flag = ((value >> 6) & 1) == 1;
+        },
+
+        // BMI
+
+        @intFromEnum(inst6502.BMI) => {
+            branch(cpu, mem, cpu.negative_flag);
+        },
+
+        // BPL
+
+        @intFromEnum(inst6502.BPL) => {
+            branch(cpu, mem, !cpu.negative_flag);
+        },
+
+        // BRK
+
+        @intFromEnum(inst6502.BRK) => {
+            push(cpu, mem, @truncate(cpu.pc >> 8));
+            push(cpu, mem, @truncate(cpu.pc));
+
+            push(cpu, mem, get_flags(cpu));
+            cpu.interrupt_d_flag = true;
+            cpu.pc = @as(u16, interrupt_request_handler.low) | (@as(u16, interrupt_request_handler.high) << 8);
+        },
+
+        // BVC
+
+        @intFromEnum(inst6502.BVC) => {
+            branch(cpu, mem, !cpu.overflow_flag);
+        },
+
+        // BVS
+
+        @intFromEnum(inst6502.BVS) => {
+            branch(cpu, mem, cpu.overflow_flag);
+        },
+
+        // CLC
+
+        @intFromEnum(inst6502.CLC) => {
+            cpu.carry_flag = false;
+        },
+
+        // CLD
+
+        @intFromEnum(inst6502.CLD) => {
+            cpu.decimal_flag = false;
+        },
+
+        // CLI
+
+        @intFromEnum(inst6502.CLI) => {
+            cpu.interrupt_d_flag = false;
+        },
+
+        // CLV
+
+        @intFromEnum(inst6502.CLV) => {
+            cpu.overflow_flag = false;
+        },
+
+        // CMP
+
+        @intFromEnum(inst6502.CMP_IMMEDIATE) => {
+            const value = fetch_value(cpu, mem);
+            cpu.zero_flag = value == cpu.accumulator;
+            cpu.carry_flag = cpu.accumulator >= value;
+        },
+        @intFromEnum(inst6502.CMP_ZERO) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ZERO)];
+            cpu.zero_flag = value == cpu.accumulator;
+            cpu.carry_flag = cpu.accumulator >= value;
+        },
+        @intFromEnum(inst6502.CMP_ZEROX) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ZEROX)];
+            cpu.zero_flag = value == cpu.accumulator;
+            cpu.carry_flag = cpu.accumulator >= value;
+        },
+        @intFromEnum(inst6502.CMP_ABS) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ABS)];
+            cpu.zero_flag = value == cpu.accumulator;
+            cpu.carry_flag = cpu.accumulator >= value;
+        },
+        @intFromEnum(inst6502.CMP_ABSX) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ABSX)];
+            cpu.zero_flag = value == cpu.accumulator;
+            cpu.carry_flag = cpu.accumulator >= value;
+        },
+        @intFromEnum(inst6502.CMP_ABSY) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ABSY)];
+            cpu.zero_flag = value == cpu.accumulator;
+            cpu.carry_flag = cpu.accumulator >= value;
+        },
+        @intFromEnum(inst6502.CMP_INDX) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .INDX)];
+            cpu.zero_flag = value == cpu.accumulator;
+            cpu.carry_flag = cpu.accumulator >= value;
+        },
+        @intFromEnum(inst6502.CMP_INDY) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .INDY)];
+            cpu.zero_flag = value == cpu.accumulator;
+            cpu.carry_flag = cpu.accumulator >= value;
+        },
+
+        // CPX
+
+        @intFromEnum(inst6502.CPX_IMMEDIATE) => {
+            const value = fetch_value(cpu, mem);
+            cpu.zero_flag = value == cpu.index_x;
+            cpu.carry_flag = cpu.index_x >= value;
+        },
+
+        @intFromEnum(inst6502.CPX_ZERO) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ZERO)];
+            cpu.zero_flag = value == cpu.index_x;
+            cpu.carry_flag = cpu.index_x >= value;
+        },
+        @intFromEnum(inst6502.CPX_ABS) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ABS)];
+            cpu.zero_flag = value == cpu.index_x;
+            cpu.carry_flag = cpu.index_x >= value;
+        },
+
+        // CPY
+
+        @intFromEnum(inst6502.CPY_IMMEDIATE) => {
+            const value = fetch_value(cpu, mem);
+            cpu.zero_flag = value == cpu.index_y;
+            cpu.carry_flag = cpu.index_y >= value;
+        },
+
+        @intFromEnum(inst6502.CPY_ZERO) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ZERO)];
+            cpu.zero_flag = value == cpu.index_y;
+            cpu.carry_flag = cpu.index_y >= value;
+        },
+
+        @intFromEnum(inst6502.CPY_ABS) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ABS)];
+            cpu.zero_flag = value == cpu.index_y;
+            cpu.carry_flag = cpu.index_y >= value;
+        },
+
+        // DEC
+
+        @intFromEnum(inst6502.DEC_ZERO) => {
+            const address = fetch_addr(cpu, mem, .ZERO);
+            mem.memory[address] -= 1;
+            updateZN(cpu, mem.memory[address]);
+        },
+        @intFromEnum(inst6502.DEC_ZEROX) => {
+            const address = fetch_addr(cpu, mem, .ZEROX);
+            mem.memory[address] -= 1;
+            updateZN(cpu, mem.memory[address]);
+        },
+        @intFromEnum(inst6502.DEC_ABS) => {
+            const address = fetch_addr(cpu, mem, .ABS);
+            mem.memory[address] -= 1;
+            updateZN(cpu, mem.memory[address]);
+        },
+        @intFromEnum(inst6502.DEC_ABSX) => {
+            const address = fetch_addr(cpu, mem, .ABSX);
+            mem.memory[address] -= 1;
+            updateZN(cpu, mem.memory[address]);
+        },
+
+        // DEX
+
+        @intFromEnum(inst6502.DEX) => {
+            cpu.index_x -= 1;
+            updateZN(cpu, cpu.index_x);
+        },
+
+        // DEY
+        @intFromEnum(inst6502.DEY) => {
+            cpu.index_y -= 1;
+            updateZN(cpu, cpu.index_y);
+        },
+
+        //EOR
+        @intFromEnum(inst6502.EOR_IMMEDIATE) => {
+            const value = fetch_value(cpu, mem);
+            cpu.accumulator ^= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.EOR_ZERO) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ZERO)];
+            cpu.accumulator ^= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.EOR_ZEROX) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ZEROX)];
+            cpu.accumulator ^= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.EOR_ABS) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ABS)];
+            cpu.accumulator ^= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.EOR_ABSX) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ABSX)];
+            cpu.accumulator ^= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.EOR_ABSY) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .ABSY)];
+            cpu.accumulator ^= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.EOR_INDX) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .INDX)];
+            cpu.accumulator ^= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+        @intFromEnum(inst6502.EOR_INDY) => {
+            const value = mem.memory[fetch_addr(cpu, mem, .INDY)];
+            cpu.accumulator ^= value;
+            updateZN(cpu, cpu.accumulator);
+        },
+
+        // INC
+        @intFromEnum(inst6502.INC_ZERO) => {
+            const address = fetch_addr(cpu, mem, .ZERO);
+            mem.memory[address] += 1;
+            updateZN(cpu, mem.memory[address]);
+        },
+        @intFromEnum(inst6502.INC_ZEROX) => {
+            const address = fetch_addr(cpu, mem, .ZEROX);
+            mem.memory[address] += 1;
+            updateZN(cpu, mem.memory[address]);
+        },
+        @intFromEnum(inst6502.INC_ABS) => {
+            const address = fetch_addr(cpu, mem, .ABS);
+            mem.memory[address] += 1;
+            updateZN(cpu, mem.memory[address]);
+        },
+        @intFromEnum(inst6502.INC_ABSX) => {
+            const address = fetch_addr(cpu, mem, .ABSX);
+            mem.memory[address] += 1;
+            updateZN(cpu, mem.memory[address]);
+        },
+
+        // INX
+        @intFromEnum(inst6502.INX) => {
+            cpu.index_x += 1;
+            updateZN(cpu, cpu.index_x);
+        },
+
+        // INY
+        @intFromEnum(inst6502.INY) => {
+            cpu.index_y += 1;
+            updateZN(cpu, cpu.index_y);
+        },
+
         // LDA
+
         @intFromEnum(inst6502.LDA_IMMEDIATE) => {
             const b = fetch_value(cpu, mem);
             cpu.accumulator = b;
@@ -598,7 +1240,7 @@ pub fn exec(cpu: *cpu6502, mem: *mem6502) void {
         },
 
         //SBC
-        @intFromEnum(inst6502.SBC_IMEDIATE) => {
+        @intFromEnum(inst6502.SBC_IMMEDIATE) => {
             const value = fetch_value(cpu, mem);
             const carry = @intFromBool(!cpu.carry_flag);
             const res = cpu.accumulator -% value -% carry;
