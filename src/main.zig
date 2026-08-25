@@ -1488,20 +1488,6 @@ test "Binary file - Functional Tests" {
 
     while (count < 100_000_000_0) : (count += 1) {
         const old_pc = cpu.pc;
-
-        if (mem.memory[cpu.pc] == 0x00) {
-            std.debug.print(
-                "ABOUT TO BRK: PC:{X:0>4} A:{X:0>2} X:{X:0>2} Y:{X:0>2} SP:{X:0>2}\n",
-                .{
-                    cpu.pc,
-                    cpu.accumulator,
-                    cpu.index_x,
-                    cpu.index_y,
-                    cpu.sp,
-                },
-            );
-        }
-
         exec(&cpu, &mem);
 
         if (cpu.pc == 0x3469) {
