@@ -94,4 +94,42 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Run tests");
     test_step.dependOn(&run_exe_tests.step);
+
+    // Rebuilds the cc65 test firmware in firmware/ and copies the result over
+    // src/test-bin/io_firmware.bin. Deliberately not part of the default or
+    // test steps: those embed the checked-in ROM, so cc65 is only needed when
+    // the firmware sources change.
+    const firmware_step = b.step("firmware", "Rebuild src/test-bin/io_firmware.bin with cc65 (needs cc65 on PATH)");
+
+    const crt0 = b.addSystemCommand(&.{ "ca65", "-t", "none", "-o" });
+    const crt0_obj = crt0.addOutputFileArg("crt0.o");
+    crt0.addFileArg(b.path("firmware/crt0.s"));
+
+    const ld = b.addSystemCommand(&.{ "ld65", "-C" });
+    ld.addFileArg(b.path("firmware/machine.cfg"));
+    ld.addArg("-o");
+    const rom = ld.addOutputFileArg("io_firmware.bin");
+    ld.addFileArg(cc65Object(b, "io"));
+    ld.addFileArg(cc65Object(b, "main"));
+    ld.addFileArg(crt0_obj);
+    ld.addArg("none.lib");
+
+    const update_rom = b.addUpdateSourceFiles();
+    update_rom.addCopyFileToSource(rom, "src/test-bin/io_firmware.bin");
+    firmware_step.dependOn(&update_rom.step);
+}
+
+/// Compiles firmware/<name>.c with cc65 and assembles it, returning the object file.
+fn cc65Object(b: *std.Build, name: []const u8) std.Build.LazyPath {
+    const cc = b.addSystemCommand(&.{ "cc65", "-t", "none", "-O", "-o" });
+    const asm_file = cc.addOutputFileArg(b.fmt("{s}.s", .{name}));
+    cc.addFileArg(b.path(b.fmt("firmware/{s}.c", .{name})));
+    // Quoted includes resolve against the working directory.
+    cc.setCwd(b.path("firmware"));
+    cc.addFileInput(b.path("firmware/io.h"));
+
+    const as = b.addSystemCommand(&.{ "ca65", "-t", "none", "-o" });
+    const obj = as.addOutputFileArg(b.fmt("{s}.o", .{name}));
+    as.addFileArg(asm_file);
+    return obj;
 }
